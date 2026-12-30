@@ -93,7 +93,9 @@ fn the_text_sha256sum_writes_is_read_back_to_the_same_list() {
     let dir = folder("parse");
     let mut names: Vec<&str> = FILES.iter().map(|(name, _)| *name).collect();
     names.sort_unstable();
+    // `--text` forces the two-space form; the sha256sum of Git for Windows writes the binary form (`*name`) by default
     let out = Command::new("sha256sum")
+        .arg("--text")
         .args(&names)
         .current_dir(&dir)
         .output()
