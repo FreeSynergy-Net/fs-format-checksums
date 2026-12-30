@@ -1,0 +1,16 @@
+[package]
+name = "fs-format-checksums"
+description = "FreeSynergy: the SHA256SUMS.txt format of a release folder: checked file names, a writer that hashes streaming and sorts bytewise, a strict reader and the comparison of a folder with its list"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = ["freesynergy"]
+keywords = ["sha256", "checksums", "sha256sum", "release"]
+categories = ["cryptography", "encoding", "parser-implementations"]
+
+[dependencies]
+# The SHA-256 digest (RustCrypto, pure Rust); the only dependency.
+sha2 = "0.11"
