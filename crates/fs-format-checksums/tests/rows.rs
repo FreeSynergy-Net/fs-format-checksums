@@ -1,7 +1,8 @@
 //! Pattern: Arrange-Act-Assert – the name rule, the order and the text form of the list, written and read back.
 
 use fs_format_checksums::{
-    MAX_ENTRIES, NAME_MAX, ParseProblem, ParseReason, SafeName, SafeNameProblem, Sums, SumsProblem,
+    MAX_ENTRIES, NAME_MAX, ParseProblem, ParseReason, SafeName, SafeNameProblem, Signatures, Sums,
+    SumsProblem,
 };
 
 fn files<'a>(names: &[&'a str]) -> Vec<(&'a str, &'a [u8])> {
@@ -17,7 +18,11 @@ fn listed(sums: &Sums) -> Vec<&str> {
 
 #[test]
 fn the_names_are_sorted_bytewise_upper_case_before_lower_case() {
-    let sums = Sums::from_files(files(&["b.txt", "a.txt", "Z.txt", "_x", "0.bin", "A-1"])).unwrap();
+    let sums = Sums::from_files(
+        &Signatures::none(),
+        files(&["b.txt", "a.txt", "Z.txt", "_x", "0.bin", "A-1"]),
+    )
+    .unwrap();
     assert_eq!(
         listed(&sums),
         ["0.bin", "A-1", "Z.txt", "_x", "a.txt", "b.txt"]
@@ -26,7 +31,7 @@ fn the_names_are_sorted_bytewise_upper_case_before_lower_case() {
 
 #[test]
 fn a_line_is_the_lowercase_hex_two_spaces_and_the_name() {
-    let sums = Sums::from_files([("empty", &b""[..])]).unwrap();
+    let sums = Sums::from_files(&Signatures::none(), [("empty", &b""[..])]).unwrap();
     assert_eq!(
         sums.to_text(),
         "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  empty\n"
@@ -50,7 +55,7 @@ fn unsafe_names_are_refused_by_the_one_rule() {
     for (given, problem) in rows {
         assert_eq!(SafeName::parse(given), Err(problem), "{given:?}");
         assert_eq!(
-            Sums::from_files([(given, &b"x"[..])]),
+            Sums::from_files(&Signatures::none(), [(given, &b"x"[..])]),
             Err(SumsProblem::Name {
                 given: given.to_owned(),
                 problem
@@ -67,13 +72,15 @@ fn unsafe_names_are_refused_by_the_one_rule() {
 }
 
 #[test]
-fn the_list_itself_and_signatures_are_left_out() {
-    let sums = Sums::from_files(files(&[
-        "SHA256SUMS.txt",
-        "SHA256SUMS.txt.asc",
-        "a.deb.asc",
-        "a.deb",
-    ]))
+fn the_list_itself_and_the_named_signatures_are_left_out() {
+    let named = Signatures::new(
+        ["SHA256SUMS.txt.asc", "a.deb.asc"].map(|text| SafeName::parse(text).unwrap()),
+    )
+    .unwrap();
+    let sums = Sums::from_files(
+        &named,
+        files(&["SHA256SUMS.txt", "SHA256SUMS.txt.asc", "a.deb.asc", "a.deb"]),
+    )
     .unwrap();
     assert_eq!(listed(&sums), ["a.deb"]);
 }
@@ -82,15 +89,15 @@ fn the_list_itself_and_signatures_are_left_out() {
 fn duplicates_and_an_empty_set_are_refused() {
     let name = SafeName::parse("a").unwrap();
     assert_eq!(
-        Sums::from_files(files(&["a", "b", "a"])),
+        Sums::from_files(&Signatures::none(), files(&["a", "b", "a"])),
         Err(SumsProblem::Duplicate(name))
     );
     assert_eq!(
-        Sums::from_files(Vec::<(&str, &[u8])>::new()),
+        Sums::from_files(&Signatures::none(), Vec::<(&str, &[u8])>::new()),
         Err(SumsProblem::Empty)
     );
     assert_eq!(
-        Sums::from_files(files(&["x.asc", "SHA256SUMS.txt"])),
+        Sums::from_files(&Signatures::none(), files(&["SHA256SUMS.txt"])),
         Err(SumsProblem::Empty)
     );
     let unlisted = SafeName::parse("x.asc").unwrap();
@@ -107,13 +114,19 @@ fn duplicates_and_an_empty_set_are_refused() {
 fn more_than_the_most_entries_are_refused() {
     let names: Vec<String> = (0..=MAX_ENTRIES).map(|n| format!("f{n:05}")).collect();
     let many = names.iter().map(|name| (name.as_str(), &b""[..]));
-    assert_eq!(Sums::from_files(many), Err(SumsProblem::TooMany));
+    assert_eq!(
+        Sums::from_files(&Signatures::none(), many),
+        Err(SumsProblem::TooMany)
+    );
 }
 
 #[test]
 fn what_is_written_is_read_back_to_the_same_list() {
-    let sums =
-        Sums::from_files(files(&["fs-x.rpm", "fs-x.deb", "SBOM.json", "fs-x.tar.gz"])).unwrap();
+    let sums = Sums::from_files(
+        &Signatures::none(),
+        files(&["fs-x.rpm", "fs-x.deb", "SBOM.json", "fs-x.tar.gz"]),
+    )
+    .unwrap();
     let text = sums.to_text();
     let read = Sums::parse(&text).unwrap();
     assert_eq!(read, sums);

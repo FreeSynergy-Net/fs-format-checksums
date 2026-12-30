@@ -3,7 +3,7 @@
 use std::io::{self, ErrorKind, Read};
 
 use fs_format_checksums::{
-    READ_CHUNK, SafeName, Sums, SumsProblem, Verification, digest_of, verify,
+    READ_CHUNK, SafeName, Signatures, Sums, SumsProblem, Verification, digest_of, verify,
 };
 
 fn name(text: &str) -> SafeName {
@@ -11,11 +11,14 @@ fn name(text: &str) -> SafeName {
 }
 
 fn sums() -> Sums {
-    Sums::from_files([
-        ("a.deb", &b"deb"[..]),
-        ("b.rpm", b"rpm"),
-        ("c.tar.gz", b"tar"),
-    ])
+    Sums::from_files(
+        &Signatures::none(),
+        [
+            ("a.deb", &b"deb"[..]),
+            ("b.rpm", b"rpm"),
+            ("c.tar.gz", b"tar"),
+        ],
+    )
     .unwrap()
 }
 
@@ -23,6 +26,7 @@ fn sums() -> Sums {
 fn the_same_files_are_clean() {
     let found = verify(
         &sums(),
+        &Signatures::none(),
         [
             ("c.tar.gz", &b"tar"[..]),
             ("a.deb", b"deb"),
@@ -47,7 +51,8 @@ fn missing_extra_and_mismatched_files_are_named() {
         ("SHA256SUMS.txt", b"the list itself"),
         ("SHA256SUMS.txt.asc", b"its signature"),
     ];
-    let found = verify(&sums(), files).unwrap();
+    let named = Signatures::new([name("SHA256SUMS.txt.asc")]).unwrap();
+    let found = verify(&sums(), &named, files).unwrap();
     assert_eq!(
         found,
         Verification {
@@ -62,7 +67,11 @@ fn missing_extra_and_mismatched_files_are_named() {
 
 #[test]
 fn a_file_given_twice_is_refused() {
-    let twice = verify(&sums(), [("a.deb", &b"deb"[..]), ("a.deb", b"deb")]);
+    let twice = verify(
+        &sums(),
+        &Signatures::none(),
+        [("a.deb", &b"deb"[..]), ("a.deb", b"deb")],
+    );
     assert_eq!(twice, Err(SumsProblem::Duplicate(name("a.deb"))));
 }
 
@@ -80,8 +89,14 @@ fn a_read_error_names_the_file() {
         name: "a.deb".to_owned(),
         kind: ErrorKind::PermissionDenied,
     };
-    assert_eq!(verify(&sums(), [("a.deb", Failing)]), Err(problem.clone()));
-    assert_eq!(Sums::from_files([("a.deb", Failing)]), Err(problem));
+    assert_eq!(
+        verify(&sums(), &Signatures::none(), [("a.deb", Failing)]),
+        Err(problem.clone())
+    );
+    assert_eq!(
+        Sums::from_files(&Signatures::none(), [("a.deb", Failing)]),
+        Err(problem)
+    );
 }
 
 /// A reader of `left` bytes of a repeating pattern that records the largest buffer it was asked to fill.

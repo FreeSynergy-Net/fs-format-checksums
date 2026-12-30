@@ -5,8 +5,10 @@
 //!    no backslash, no non-ASCII byte (the characters a release host keeps unchanged, so the list never names a renamed file).
 //! 2. It does not start with `-` (it would read as an option) or `.` (a hidden file, `.` and `..`).
 //! 3. The order of names is bytewise (`Ord` of the text), the order of `LC_ALL=C sort`: upper case before lower case.
-//! 4. [`SUMS_FILE_NAME`] and every name ending in [`SIGNATURE_SUFFIX`] are never listed ([`SafeName::is_listed`]): the list does not
-//!    name itself, and the detached signatures sign the list.
+//! 4. [`SUMS_FILE_NAME`] and every name ending in [`SIGNATURE_SUFFIX`] are never listed ([`SafeName::is_listed`]), both compared
+//!    without regard to ASCII case (a file system that ignores case sees `sha256sums.TXT` as the list): the list does not name itself,
+//!    and the detached signatures sign the list. Which signatures a folder holds is named by the caller ([`crate::Signatures`]).
+//! 5. Two names that differ only in ASCII case have the same [`SafeName::folded`] form: they are the same file on Windows and macOS.
 
 use std::fmt;
 
@@ -89,10 +91,26 @@ impl SafeName {
         &self.0
     }
 
-    /// Whether a file of this name belongs in the list: not the list itself and no detached signature.
+    /// Whether a file of this name may stand in the list: not the list itself and no detached signature, without regard to ASCII case.
     #[must_use]
     pub fn is_listed(&self) -> bool {
-        self.0 != SUMS_FILE_NAME && !self.0.ends_with(SIGNATURE_SUFFIX)
+        let bytes = self.0.as_bytes();
+        let suffix = SIGNATURE_SUFFIX.as_bytes();
+        let signature = bytes.len() >= suffix.len()
+            && bytes[bytes.len() - suffix.len()..].eq_ignore_ascii_case(suffix);
+        !self.0.eq_ignore_ascii_case(SUMS_FILE_NAME) && !signature
+    }
+
+    /// Whether this is exactly the name of the list itself, [`SUMS_FILE_NAME`].
+    #[must_use]
+    pub fn is_sums_file(&self) -> bool {
+        self.0 == SUMS_FILE_NAME
+    }
+
+    /// The name in ASCII lower case: two names with the same folded form collide on a file system that ignores case.
+    #[must_use]
+    pub fn folded(&self) -> String {
+        self.0.to_ascii_lowercase()
     }
 }
 

@@ -2,8 +2,9 @@
 //!
 //! # Guarantees
 //! 1. Every listed name is either found with the same digest, found with another one (`mismatched`) or not found (`missing`).
-//! 2. Every given file that is listed by the rule ([`crate::SafeName::is_listed`]) but not in the list is `extra`, as is every given
-//!    name that breaks the rule of a safe name (as given, never renamed); the list itself and the detached signatures are skipped.
+//! 2. Only the list itself ([`crate::SUMS_FILE_NAME`], exactly) and the NAMED detached signatures ([`Signatures`]) are skipped. Every
+//!    other given file that is not in the list is `extra`: an unnamed `*.asc` too, and every given name that breaks the rule of a
+//!    safe name (as given, never renamed). There is no suffix rule, so an unexpected signature in the folder is always reported.
 //! 3. Each file is hashed streaming, once; only [`Verification::is_clean`] means the folder is exactly the list.
 
 use std::collections::BTreeSet;
@@ -11,6 +12,7 @@ use std::io::Read;
 
 use crate::digest::digest_of;
 use crate::name::SafeName;
+use crate::signatures::Signatures;
 use crate::sums::{Sums, SumsProblem, checked};
 
 /// The comparison of a folder with its list; each part sorted bytewise.
@@ -34,12 +36,14 @@ impl Verification {
     }
 }
 
-/// Compares the files `(name, reader)` of a folder with `sums`.
+/// Compares the files `(name, reader)` of a folder with `sums`; `signatures` names the detached signatures that belong to the
+/// list (for example `SHA256SUMS.txt.asc`), the only files besides the list itself that are skipped.
 ///
 /// # Errors
 /// [`SumsProblem::Duplicate`] for a name given twice and [`SumsProblem::Read`] for a file that cannot be read.
 pub fn verify<N, R>(
     sums: &Sums,
+    signatures: &Signatures,
     files: impl IntoIterator<Item = (N, R)>,
 ) -> Result<Verification, SumsProblem>
 where
@@ -57,7 +61,7 @@ where
             result.extra.push(given.to_owned());
             continue;
         };
-        if !name.is_listed() {
+        if name.is_sums_file() || signatures.contains(&name) {
             continue;
         }
         let Some(listed) = sums.digest(&name) else {

@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use fs_format_checksums::{SUMS_FILE_NAME, Sums};
+use fs_format_checksums::{SUMS_FILE_NAME, Signatures, Sums};
 
 const FILES: [(&str, &[u8]); 5] = [
     ("fs-tool-0.1.0-x86_64.tar.gz", b"the archive"),
@@ -46,7 +46,7 @@ fn sums_of(dir: &Path) -> Sums {
         .iter()
         .map(|(name, _)| (*name, fs::File::open(dir.join(name)).unwrap()))
         .collect();
-    Sums::from_files(opened).unwrap()
+    Sums::from_files(&Signatures::none(), opened).unwrap()
 }
 
 #[test]

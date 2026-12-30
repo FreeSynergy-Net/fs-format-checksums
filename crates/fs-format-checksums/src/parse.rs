@@ -3,9 +3,11 @@
 //! # Guarantees
 //! 1. Only the text the writer writes is read: every line is `<64 lowercase hex><two spaces><name>\n`, the last one included; no
 //!    binary marker (`*`), no escaped name (`\`), no blank line, no carriage return.
-//! 2. The names follow the one rule of [`SafeName`] (so no path separator), are sorted bytewise, are not given twice and are listed.
+//! 2. The names follow the one rule of [`SafeName`] (so no path separator), are sorted bytewise, are not given twice, do not differ
+//!    from another name only in ASCII case (one file on Windows and macOS) and are listed.
 //! 3. The text is at most [`MAX_TEXT`] bytes and holds 1 to [`MAX_ENTRIES`] lines; so `Sums::parse(sums.to_text())` is `sums`.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use crate::digest::{DIGEST_LEN, from_hex};
@@ -36,6 +38,8 @@ pub enum ParseReason {
     Unsorted,
     /// The name is the name of the line above.
     Duplicate,
+    /// The name differs from the name of an earlier line only in ASCII case.
+    CaseCollision,
     /// The name is never listed (the list itself or a detached signature).
     NotListed,
 }
@@ -87,6 +91,7 @@ impl Sums {
             .strip_suffix('\n')
             .ok_or(whole(ParseReason::MissingNewline))?;
         let mut entries: Vec<Entry> = Vec::new();
+        let mut folded = BTreeSet::new();
         for (index, line) in body.split('\n').enumerate() {
             let at = |reason| ParseProblem {
                 line: index + 1,
@@ -102,6 +107,9 @@ impl Sums {
                     std::cmp::Ordering::Equal => return Err(at(ParseReason::Duplicate)),
                     std::cmp::Ordering::Greater => return Err(at(ParseReason::Unsorted)),
                 }
+            }
+            if !folded.insert(entry.name.folded()) {
+                return Err(at(ParseReason::CaseCollision));
             }
             entries.push(entry);
         }
